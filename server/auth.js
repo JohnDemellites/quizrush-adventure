@@ -39,6 +39,9 @@ export function registerTeacher({ email, password, name }) {
   if (!password || String(password).length < 6) throw new Error('Password must be at least 6 characters.')
   if (!cleanName) throw new Error('Enter your name.')
 
+  const studentTaken = db.prepare('SELECT id FROM students WHERE email = ?').get(cleanEmail)
+  if (studentTaken) throw new Error('That email belongs to a student account.')
+
   const existing = db.prepare('SELECT id FROM teachers WHERE email = ?').get(cleanEmail)
   if (existing) throw new Error('That email is already registered.')
 

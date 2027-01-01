@@ -1,8 +1,10 @@
-const TOKEN_KEY = 'quizrush.teacher.token'
+const TEACHER_TOKEN_KEY = 'quizrush.teacher.token'
 const TEACHER_KEY = 'quizrush.teacher.profile'
+const STUDENT_TOKEN_KEY = 'quizrush.student.token'
+const STUDENT_KEY = 'quizrush.student.profile'
 
 export function getToken() {
-  return localStorage.getItem(TOKEN_KEY)
+  return localStorage.getItem(TEACHER_TOKEN_KEY)
 }
 
 export function getStoredTeacher() {
@@ -14,18 +16,40 @@ export function getStoredTeacher() {
 }
 
 export function setSession(token, teacher) {
-  localStorage.setItem(TOKEN_KEY, token)
+  localStorage.setItem(TEACHER_TOKEN_KEY, token)
   localStorage.setItem(TEACHER_KEY, JSON.stringify(teacher))
 }
 
 export function clearSession() {
-  localStorage.removeItem(TOKEN_KEY)
+  localStorage.removeItem(TEACHER_TOKEN_KEY)
   localStorage.removeItem(TEACHER_KEY)
 }
 
-export async function api(path, { method = 'GET', body } = {}) {
+export function getStudentToken() {
+  return localStorage.getItem(STUDENT_TOKEN_KEY)
+}
+
+export function getStoredStudent() {
+  try {
+    return JSON.parse(localStorage.getItem(STUDENT_KEY) || 'null')
+  } catch {
+    return null
+  }
+}
+
+export function setStudentSession(token, student) {
+  localStorage.setItem(STUDENT_TOKEN_KEY, token)
+  localStorage.setItem(STUDENT_KEY, JSON.stringify(student))
+}
+
+export function clearStudentSession() {
+  localStorage.removeItem(STUDENT_TOKEN_KEY)
+  localStorage.removeItem(STUDENT_KEY)
+}
+
+export async function api(path, { method = 'GET', body, auth = 'teacher' } = {}) {
   const headers = { 'Content-Type': 'application/json' }
-  const token = getToken()
+  const token = auth === 'student' ? getStudentToken() : auth === 'teacher' ? getToken() : null
   if (token) headers.Authorization = `Bearer ${token}`
 
   const response = await fetch(path, {

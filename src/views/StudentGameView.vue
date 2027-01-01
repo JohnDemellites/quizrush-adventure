@@ -10,6 +10,7 @@ import { CHARACTERS } from '../data/heroes.js'
 import { SCREEN } from '../game/constants.js'
 import { useGame } from '../game/useGame.js'
 import { emitAck, getSocket } from '../lib/socket.js'
+import { getStudentToken } from '../lib/api.js'
 import { clearPlayerSession, loadPlayerSession } from '../lib/playerSession.js'
 
 const route = useRoute()
@@ -21,7 +22,7 @@ const error = ref('')
 
 function leaveHome() {
   clearPlayerSession()
-  router.push('/')
+  router.push('/student')
 }
 
 const game = useGame({
@@ -56,7 +57,10 @@ onMounted(async () => {
   }
 
   try {
-    const reply = await emitAck('student:join', { reconnectToken: saved.reconnectToken })
+    const reply = await emitAck('student:join', {
+      reconnectToken: saved.reconnectToken,
+      studentToken: getStudentToken(),
+    })
     playerId.value = reply.player.id
     if (reply.session.status === 'lobby') {
       router.replace(`/lobby/${reply.session.code}`)

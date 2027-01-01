@@ -89,4 +89,5 @@ export const sfx = {
 export function toggleSound() {
   soundOn.value = !soundOn.value
   if (soundOn.value) sfx.play('tap')
+  import('./music.js').then(({ syncBackgroundMusic }) => syncBackgroundMusic())
 }

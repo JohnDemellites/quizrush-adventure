@@ -3,6 +3,7 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PlayerArt from '../components/art/PlayerArt.vue'
 import { emitAck, getSocket } from '../lib/socket.js'
+import { getStudentToken } from '../lib/api.js'
 import { loadPlayerSession } from '../lib/playerSession.js'
 
 const route = useRoute()
@@ -24,7 +25,10 @@ onMounted(async () => {
     return
   }
   try {
-    const reply = await emitAck('student:join', { reconnectToken: saved.reconnectToken })
+    const reply = await emitAck('student:join', {
+      reconnectToken: saved.reconnectToken,
+      studentToken: getStudentToken(),
+    })
     session.value = reply.session
     player.value = reply.player
     if (reply.session.status === 'playing') router.replace(`/game/${reply.session.code}`)

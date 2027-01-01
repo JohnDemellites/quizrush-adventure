@@ -3,7 +3,7 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import GameButton from '../components/ui/GameButton.vue'
 import LeaderboardPanel from '../components/game/LeaderboardPanel.vue'
-import { api } from '../lib/api.js'
+import { api, getStudentToken } from '../lib/api.js'
 import { getSocket } from '../lib/socket.js'
 import { clearPlayerSession, loadPlayerSession } from '../lib/playerSession.js'
 
@@ -15,7 +15,7 @@ const me = loadPlayerSession()
 
 function leave() {
   clearPlayerSession()
-  router.push('/')
+  router.push('/student/history')
 }
 
 onMounted(async () => {
@@ -29,7 +29,10 @@ onMounted(async () => {
     // Socket updates can still fill this in.
   }
 
-  getSocket().emit('student:join', { reconnectToken: me?.reconnectToken }, () => {})
+  getSocket().emit('student:join', {
+    reconnectToken: me?.reconnectToken,
+    studentToken: getStudentToken(),
+  }, () => {})
   getSocket().on('game:finished', ({ leaderboard }) => {
     players.value = leaderboard
   })
@@ -51,7 +54,8 @@ onUnmounted(() => {
       <h1>{{ session?.quizTitle || 'Leaderboard' }}</h1>
       <p>Top heroes are ranked by score, then by who finished first.</p>
       <LeaderboardPanel :players="players" :highlight-id="me?.playerId" />
-      <GameButton @click="leave">Back to Title</GameButton>
+      <GameButton @click="leave">View game history</GameButton>
+      <GameButton variant="ghost" @click="router.push('/student')">Student home</GameButton>
     </div>
   </div>
 </template>

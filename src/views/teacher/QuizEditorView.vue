@@ -13,6 +13,10 @@ const error = ref('')
 const saving = ref(false)
 const preview = ref(null)
 const activeEncounter = ref(0)
+const bankOpen = ref(false)
+const bankQuestions = ref([])
+const bankSelected = ref([])
+const bankError = ref('')
 
 const encounter = computed(() => quiz.value?.encounters[activeEncounter.value] || null)
 
@@ -50,6 +54,38 @@ function addQuestion() {
     topic: '',
     image: null,
   })
+}
+
+async function openBank() {
+  bankError.value = ''
+  bankSelected.value = []
+  bankOpen.value = true
+  try {
+    const data = await api('/api/question-bank')
+    bankQuestions.value = data.questions
+  } catch (err) {
+    bankError.value = err.message
+  }
+}
+
+function toggleBank(id) {
+  if (bankSelected.value.includes(id)) bankSelected.value = bankSelected.value.filter((item) => item !== id)
+  else bankSelected.value = [...bankSelected.value, id]
+}
+
+function addFromBank() {
+  const chosen = bankQuestions.value.filter((question) => bankSelected.value.includes(question.id))
+  chosen.forEach((question) => {
+    encounter.value.questions.push({
+      prompt: question.prompt,
+      choices: [...question.choices],
+      answer: question.answer,
+      fact: question.fact,
+      topic: question.topic || question.subject,
+      image: question.image,
+    })
+  })
+  bankOpen.value = false
 }
 
 function removeQuestion(index) {
@@ -164,8 +200,29 @@ async function launch() {
           <img v-if="question.image" :src="question.image" alt="" class="thumb" />
         </article>
 
-        <GameButton @click="addQuestion">+ Add question</GameButton>
+        <div class="q-actions">
+          <GameButton @click="addQuestion">+ Add question</GameButton>
+          <GameButton variant="soft" @click="openBank">Add from Question Database</GameButton>
+        </div>
       </section>
+    </div>
+
+    <div v-if="bankOpen" class="preview-overlay" @click.self="bankOpen = false">
+      <div class="preview panel bank-picker">
+        <h3>Add from Question Database</h3>
+        <p v-if="bankError" class="error">{{ bankError }}</p>
+        <label v-for="question in bankQuestions" :key="question.id" class="bank-item">
+          <input type="checkbox" :checked="bankSelected.includes(question.id)" @change="toggleBank(question.id)" />
+          <span>
+            <small>{{ question.gradeLevel }} · {{ question.subject }} · {{ question.quarter }}</small>
+            {{ question.prompt }}
+          </span>
+        </label>
+        <div class="head-actions">
+          <GameButton :disabled="!bankSelected.length" @click="addFromBank">Add selected</GameButton>
+          <GameButton variant="ghost" @click="bankOpen = false">Cancel</GameButton>
+        </div>
+      </div>
     </div>
 
     <div v-if="preview" class="preview-overlay" @click.self="preview = null">
@@ -217,6 +274,10 @@ async function launch() {
   display: grid; place-items: center; z-index: 20; padding: 1rem;
 }
 .preview { width: min(460px, 100%); padding: 1rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.q-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.bank-picker { width: min(640px, 100%); max-height: 80dvh; overflow: auto; }
+.bank-item { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem; align-items: start; padding: 0.4rem 0; }
+.bank-item small { display: block; opacity: 0.75; }
 .preview li { padding: 0.4rem 0.6rem; border-radius: 10px; background: rgba(255,255,255,0.08); }
 .preview li.correct { background: rgba(74,208,124,0.28); }
 .error { color: #ffb3c1; }

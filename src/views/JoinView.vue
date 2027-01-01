@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import GameButton from '../components/ui/GameButton.vue'
 import PlayerArt from '../components/art/PlayerArt.vue'
 import { CHARACTER_LIST } from '../data/heroes.js'
-import { api } from '../lib/api.js'
+import { api, getStoredStudent, getStudentToken } from '../lib/api.js'
 import { emitAck } from '../lib/socket.js'
 import { clearPlayerSession, loadPlayerSession, savePlayerSession } from '../lib/playerSession.js'
 
@@ -21,10 +21,16 @@ const sessionInfo = ref(null)
 const inviteReady = computed(() => Boolean(route.params.code))
 
 onMounted(async () => {
+  const student = getStoredStudent()
+  if (student?.name && !name.value) name.value = student.name.slice(0, 18)
+
   const saved = loadPlayerSession()
   if (saved?.reconnectToken && (!code.value || saved.code === code.value)) {
     try {
-      const reply = await emitAck('student:join', { reconnectToken: saved.reconnectToken })
+      const reply = await emitAck('student:join', {
+        reconnectToken: saved.reconnectToken,
+        studentToken: getStudentToken(),
+      })
       // A finished game should not trap the student on the old results page.
       if (reply.session.status === 'finished') {
         clearPlayerSession()
@@ -70,6 +76,7 @@ async function join() {
       code: code.value,
       name: name.value,
       character: character.value,
+      studentToken: getStudentToken(),
     })
     savePlayerSession({
       code: reply.session.code,
@@ -108,7 +115,7 @@ function goNext(session) {
 
       <label>
         Your nickname
-        <input v-model="name" maxlength="18" placeholder="e.g. Tala" />
+        <input v-model="name" class="nickname" maxlength="18" placeholder="e.g. Tala" />
       </label>
 
       <div class="chars">
@@ -129,7 +136,7 @@ function goNext(session) {
       <p v-if="error" class="error">{{ error }}</p>
 
       <GameButton size="lg" :disabled="loading" @click="join">Join Lobby</GameButton>
-      <GameButton variant="ghost" @click="router.push('/')">Back</GameButton>
+      <GameButton variant="ghost" @click="router.push('/student')">Back</GameButton>
     </div>
   </div>
 </template>
@@ -175,6 +182,10 @@ input {
   font: inherit;
   letter-spacing: 0.12em;
   text-transform: uppercase;
+}
+input.nickname {
+  letter-spacing: normal;
+  text-transform: none;
 }
 .quiz-name {
   color: var(--gold);

@@ -4,12 +4,14 @@ import { useRoute, useRouter } from 'vue-router'
 import QRCode from 'qrcode'
 import GameButton from '../../components/ui/GameButton.vue'
 import PlayerArt from '../../components/art/PlayerArt.vue'
+import HostMonitor from '../../components/teacher/HostMonitor.vue'
 import { api, getToken } from '../../lib/api.js'
 import { getSocket } from '../../lib/socket.js'
 
 const route = useRoute()
 const router = useRouter()
 const session = ref(null)
+const monitor = ref(null)
 const qr = ref('')
 const error = ref('')
 const copied = ref('')
@@ -17,10 +19,12 @@ const copied = ref('')
 const inviteUrl = computed(() =>
   session.value ? `${window.location.origin}/join/${session.value.code}` : ''
 )
+const playing = computed(() => session.value?.status === 'playing')
 
 async function load() {
   const data = await api(`/api/sessions/${route.params.id}`)
   session.value = data.session
+  monitor.value = data.monitor
   qr.value = await QRCode.toDataURL(inviteUrl.value, { margin: 1, width: 240 })
   if (data.session.status === 'finished') {
     router.replace(`/teacher/sessions/${session.value.id}/results`)
@@ -61,6 +65,10 @@ function onLobby(update) {
   session.value = update
 }
 
+function onMonitor(update) {
+  monitor.value = update
+}
+
 function onFinished() {
   router.push(`/teacher/sessions/${route.params.id}/results`)
 }
@@ -70,6 +78,7 @@ onMounted(async () => {
     await load()
     getSocket().emit('teacher:watch', { token: getToken(), sessionId: route.params.id })
     getSocket().on('lobby:update', onLobby)
+    getSocket().on('host:monitor', onMonitor)
     getSocket().on('game:finished', onFinished)
   } catch (err) {
     error.value = err.message
@@ -78,6 +87,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   getSocket().off('lobby:update', onLobby)
+  getSocket().off('host:monitor', onMonitor)
   getSocket().off('game:finished', onFinished)
 })
 </script>
@@ -86,13 +96,13 @@ onUnmounted(() => {
   <div v-if="session" class="host">
     <div class="head">
       <div>
-        <p class="eyebrow">Live lobby</p>
+        <p class="eyebrow">{{ playing ? 'Live game monitor' : 'Live lobby' }}</p>
         <h1>{{ session.quizTitle }}</h1>
-        <p>{{ session.status }} · {{ session.players.length }} students</p>
+        <p>{{ session.status }} · {{ session.players.length }} students · code {{ session.code }}</p>
       </div>
       <div class="actions">
         <GameButton v-if="session.status === 'lobby'" variant="soft" @click="start">Start game</GameButton>
-        <GameButton v-if="session.status === 'playing'" @click="endGame">End game</GameButton>
+        <GameButton v-if="playing" @click="endGame">End game</GameButton>
         <GameButton variant="ghost" @click="router.push('/teacher')">Dashboard</GameButton>
       </div>
     </div>
@@ -100,7 +110,9 @@ onUnmounted(() => {
     <p v-if="error" class="error">{{ error }}</p>
     <p v-if="copied" class="copied">Copied {{ copied }}</p>
 
-    <div class="grid">
+    <HostMonitor v-if="playing" :monitor="monitor" live />
+
+    <div v-else class="grid">
       <section class="panel invite">
         <h2>Invite students</h2>
         <p class="code">{{ session.code }}</p>

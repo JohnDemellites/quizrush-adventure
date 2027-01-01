@@ -12,6 +12,14 @@ import {
   teacherFromToken,
 } from './auth.js'
 import {
+  loginStudent,
+  logoutStudent,
+  registerStudent,
+  requireStudent,
+  studentFromToken,
+} from './studentAuth.js'
+import { studentHistory, studentReview } from './history.js'
+import {
   createQuiz,
   deleteQuiz,
   duplicateQuiz,
@@ -19,6 +27,14 @@ import {
   listQuizzes,
   updateQuiz,
 } from './quizzes.js'
+import {
+  createBankQuestion,
+  createQuizFromBank,
+  deleteBankQuestion,
+  listBankQuestions,
+  updateBankQuestion,
+} from './questionBank.js'
+import { QUESTION_BANK_META } from '../shared/questionBank.js'
 import {
   adventureFromSnapshot,
   endSession,
@@ -33,6 +49,7 @@ import {
   maybeFinishSession,
   playerPayload,
   savePlayerProgress,
+  sessionMonitor,
   sessionPublic,
   startSession,
   teacherSessions,
@@ -65,6 +82,24 @@ app.post('/api/auth/login', (req, res) => {
   }
 })
 
+app.post('/api/login', (req, res) => {
+  const body = req.body || {}
+  try {
+    const teacher = loginTeacher(body)
+    res.json({ role: 'teacher', ...teacher })
+    return
+  } catch {
+    // Try a student account with the same email and password.
+  }
+
+  try {
+    const student = loginStudent(body)
+    res.json({ role: 'student', ...student })
+  } catch (error) {
+    sendError(res, error, 401)
+  }
+})
+
 app.post('/api/auth/logout', (req, res) => {
   logoutTeacher(readToken(req))
   res.json({ ok: true })
@@ -74,6 +109,83 @@ app.get('/api/auth/me', requireTeacher, (req, res) => {
   res.json({ teacher: req.teacher })
 })
 
+app.post('/api/student/register', (req, res) => {
+  try {
+    res.json(registerStudent(req.body || {}))
+  } catch (error) {
+    sendError(res, error)
+  }
+})
+
+app.post('/api/student/login', (req, res) => {
+  try {
+    res.json(loginStudent(req.body || {}))
+  } catch (error) {
+    sendError(res, error, 401)
+  }
+})
+
+app.post('/api/student/logout', (req, res) => {
+  logoutStudent(readToken(req))
+  res.json({ ok: true })
+})
+
+app.get('/api/student/me', requireStudent, (req, res) => {
+  res.json({ student: req.student })
+})
+
+app.get('/api/student/history', requireStudent, (req, res) => {
+  res.json({ games: studentHistory(req.student.id) })
+})
+
+app.get('/api/student/history/:sessionId', requireStudent, (req, res) => {
+  try {
+    res.json({ review: studentReview(req.student.id, req.params.sessionId) })
+  } catch (error) {
+    sendError(res, error, 404)
+  }
+})
+
+app.get('/api/question-bank/meta', requireTeacher, (_req, res) => {
+  res.json(QUESTION_BANK_META)
+})
+
+app.get('/api/question-bank', requireTeacher, (req, res) => {
+  res.json({
+    questions: listBankQuestions({
+      gradeLevel: req.query.gradeLevel,
+      subject: req.query.subject,
+      quarter: req.query.quarter,
+      q: req.query.q,
+    }),
+  })
+})
+
+app.post('/api/question-bank', requireTeacher, (req, res) => {
+  try {
+    res.json({ question: createBankQuestion(req.teacher.id, req.body || {}) })
+  } catch (error) {
+    sendError(res, error)
+  }
+})
+
+app.put('/api/question-bank/:id', requireTeacher, (req, res) => {
+  try {
+    res.json({ question: updateBankQuestion(req.params.id, req.teacher.id, req.body || {}) })
+  } catch (error) {
+    sendError(res, error)
+  }
+})
+
+app.delete('/api/question-bank/:id', requireTeacher, (req, res) => {
+  try {
+    deleteBankQuestion(req.params.id, req.teacher.id)
+    res.json({ ok: true })
+  } catch (error) {
+    sendError(res, error)
+  }
+})
+
 app.get('/api/quizzes', requireTeacher, (req, res) => {
   res.json({ quizzes: listQuizzes(req.teacher.id) })
 })
@@ -81,6 +193,14 @@ app.get('/api/quizzes', requireTeacher, (req, res) => {
 app.post('/api/quizzes', requireTeacher, (req, res) => {
   try {
     res.json({ quiz: createQuiz(req.teacher.id, req.body || {}) })
+  } catch (error) {
+    sendError(res, error)
+  }
+})
+
+app.post('/api/quizzes/from-bank', requireTeacher, (req, res) => {
+  try {
+    res.json({ quiz: createQuizFromBank(req.teacher.id, req.body || {}) })
   } catch (error) {
     sendError(res, error)
   }
@@ -144,6 +264,7 @@ app.get('/api/sessions/:id', requireTeacher, (req, res) => {
   res.json({
     session: sessionPublic(session),
     leaderboard: leaderboard(session.id),
+    monitor: sessionMonitor(session),
   })
 })
 
@@ -154,7 +275,7 @@ app.post('/api/sessions/:id/start', requireTeacher, (req, res) => {
       adventure: adventureFromSnapshot(session),
       startedAt: session.started_at,
     })
-    io.to(`session:${session.id}`).emit('lobby:update', sessionPublic(session))
+    broadcastLobby(session.id)
     res.json({ session: sessionPublic(session) })
   } catch (error) {
     sendError(res, error)
@@ -167,7 +288,7 @@ app.post('/api/sessions/:id/end', requireTeacher, (req, res) => {
     io.to(`session:${session.id}`).emit('game:finished', {
       leaderboard: leaderboard(session.id),
     })
-    io.to(`session:${session.id}`).emit('lobby:update', sessionPublic(session))
+    broadcastLobby(session.id)
     res.json({ session: sessionPublic(session), leaderboard: leaderboard(session.id) })
   } catch (error) {
     sendError(res, error)
@@ -191,9 +312,15 @@ function room(sessionId) {
   return `session:${sessionId}`
 }
 
+function hostRoom(sessionId) {
+  return `host:${sessionId}`
+}
+
 function broadcastLobby(sessionId) {
   const session = getSessionById(sessionId)
-  if (session) io.to(room(sessionId)).emit('lobby:update', sessionPublic(session))
+  if (!session) return
+  io.to(room(sessionId)).emit('lobby:update', sessionPublic(session))
+  io.to(hostRoom(sessionId)).emit('host:monitor', sessionMonitor(session))
 }
 
 io.on('connection', (socket) => {
@@ -205,9 +332,11 @@ io.on('connection', (socket) => {
       return
     }
     socket.join(room(session.id))
+    socket.join(hostRoom(session.id))
     socket.data.role = 'teacher'
     socket.data.sessionId = session.id
     socket.emit('lobby:update', sessionPublic(session))
+    socket.emit('host:monitor', sessionMonitor(session))
     if (session.status === 'finished') {
       socket.emit('game:finished', { leaderboard: leaderboard(session.id) })
     }
@@ -215,7 +344,8 @@ io.on('connection', (socket) => {
 
   socket.on('student:join', (payload, ack) => {
     try {
-      const { session, player, resumed } = joinSession(payload || {})
+      const student = studentFromToken(payload?.studentToken)
+      const { session, player, resumed } = joinSession({ ...(payload || {}), student })
       socket.join(room(session.id))
       socket.data.role = 'student'
       socket.data.sessionId = session.id
@@ -250,8 +380,7 @@ io.on('connection', (socket) => {
     if (socket.data.role !== 'student' || !socket.data.playerId) return
     try {
       savePlayerProgress(socket.data.playerId, payload || {})
-      const session = getSessionById(socket.data.sessionId)
-      io.to(room(session.id)).emit('lobby:update', sessionPublic(session))
+      broadcastLobby(socket.data.sessionId)
     } catch (error) {
       socket.emit('error:message', error.message)
     }
@@ -262,7 +391,7 @@ io.on('connection', (socket) => {
     try {
       finishPlayer(socket.data.playerId, payload || {})
       const session = maybeFinishSession(socket.data.sessionId)
-      io.to(room(session.id)).emit('lobby:update', sessionPublic(session))
+      broadcastLobby(session.id)
       if (session.status === 'finished') {
         io.to(room(session.id)).emit('game:finished', { leaderboard: leaderboard(session.id) })
       } else {

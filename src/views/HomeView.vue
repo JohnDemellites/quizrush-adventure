@@ -7,7 +7,7 @@ const router = useRouter()
 
 <template>
   <TitleScreen
-    @join="router.push('/join')"
-    @teacher="router.push('/teacher/login')"
+    @teacher="router.push('/login')"
+    @signup="router.push('/signup')"
   />
 </template>

@@ -13,6 +13,7 @@ import {
   TIMING,
 } from './constants.js'
 import { sfx } from './audio.js'
+import { playBattleMusic, playMenuMusic } from './music.js'
 
 const TICK_MS = 100
 const SHIELD_STREAK = 2
@@ -97,6 +98,7 @@ export function useGame({ onProgress, onFinish } = {}) {
   onUnmounted(() => {
     stopTimer()
     clearSequence()
+    playMenuMusic()
   })
 
   // --- derived ------------------------------------------------------------
@@ -196,6 +198,7 @@ export function useGame({ onProgress, onFinish } = {}) {
     state.monsterAction = null
     state.floatingDamage = null
     state.encounterOutcome = null
+    playBattleMusic(currentEncounter.value?.creature.id)
     askQuestion()
   }
 
@@ -213,6 +216,7 @@ export function useGame({ onProgress, onFinish } = {}) {
     state.encounterOutcome = null
     state.phase = PHASE.intro
     sfx.play('encounter')
+    playBattleMusic(encounter.creature.id)
   }
 
   /** Called by the intro card's "Fight!" button. */
@@ -394,6 +398,7 @@ export function useGame({ onProgress, onFinish } = {}) {
     stopTimer()
     state.outcome = outcome
     state.screen = SCREEN.results
+    playMenuMusic()
     sfx.play(outcome === 'victory' ? 'fanfare' : 'gameover')
     onFinish?.({
       outcome,

@@ -1,6 +1,6 @@
 import { db, nowIso, uid } from './db.js'
 import { getQuiz, quizIsLaunchable, snapshotQuiz } from './quizzes.js'
-import { rankPlayers } from '../shared/rules.js'
+import { rankPlayers, SECONDS_PER_QUESTION } from '../shared/rules.js'
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
@@ -89,23 +89,41 @@ export function assertTeacherOwns(session, teacherId) {
   if (!session || session.teacher_id !== teacherId) throw new Error('Game session not found.')
 }
 
-export function joinSession({ code, name, character, reconnectToken }) {
+export function joinSession({ code, name, character, reconnectToken, student }) {
   if (reconnectToken) {
     const existing = db.prepare('SELECT * FROM players WHERE reconnect_token = ?').get(reconnectToken)
     if (existing) {
       const session = getSessionById(existing.session_id)
       if (!session) throw new Error('That game is no longer available.')
+      if (student && existing.student_id && existing.student_id !== student.id) {
+        throw new Error('This game session belongs to another student.')
+      }
       db.prepare('UPDATE players SET connected = 1 WHERE id = ?').run(existing.id)
       return { session, player: db.prepare('SELECT * FROM players WHERE id = ?').get(existing.id), resumed: true }
     }
   }
 
+  if (!student) throw new Error('Please log in as a student to join a game.')
+
   const session = getSessionByCode(code)
   if (!session) throw new Error('That game code was not found.')
+
+  const alreadyJoined = db
+    .prepare('SELECT * FROM players WHERE session_id = ? AND student_id = ?')
+    .get(session.id, student.id)
+  if (alreadyJoined) {
+    db.prepare('UPDATE players SET connected = 1 WHERE id = ?').run(alreadyJoined.id)
+    return {
+      session,
+      player: db.prepare('SELECT * FROM players WHERE id = ?').get(alreadyJoined.id),
+      resumed: true,
+    }
+  }
+
   if (session.status === 'finished') throw new Error('This game has already ended.')
   if (session.status !== 'lobby') throw new Error('This game has already started.')
 
-  const cleanName = String(name || '').trim().slice(0, 18)
+  const cleanName = String(name || student.name || '').trim().slice(0, 18)
   if (cleanName.length < 2) throw new Error('Enter a nickname with at least 2 letters.')
   if (!['boy', 'girl'].includes(character)) throw new Error('Choose a boy or girl character.')
 
@@ -118,9 +136,9 @@ export function joinSession({ code, name, character, reconnectToken }) {
   const token = uid('rc_')
   db.prepare(
     `INSERT INTO players
-     (id, session_id, name, character, reconnect_token, connected, joined_at)
-     VALUES (?, ?, ?, ?, ?, 1, ?)`
-  ).run(id, session.id, cleanName, character, token, nowIso())
+     (id, session_id, name, character, reconnect_token, connected, joined_at, student_id)
+     VALUES (?, ?, ?, ?, ?, 1, ?, ?)`
+  ).run(id, session.id, cleanName, character, token, nowIso(), student.id)
 
   return {
     session,
@@ -247,4 +265,94 @@ export function playerPayload(player) {
 
 export function adventureFromSnapshot(session) {
   return JSON.parse(session.quiz_snapshot)
+}
+
+function flattenSnapshotQuestions(snapshot) {
+  const questions = []
+  snapshot.encounters.forEach((encounter) => {
+    encounter.questions.forEach((question) => {
+      questions.push({
+        id: question.id,
+        number: questions.length + 1,
+        prompt: question.prompt,
+        topic: question.topic || '',
+        creatureId: encounter.creatureId,
+        choices: question.choices,
+        answer: question.answer,
+      })
+    })
+  })
+  return questions
+}
+
+export function sessionMonitor(session) {
+  const snapshot = JSON.parse(session.quiz_snapshot)
+  const questions = flattenSnapshotQuestions(snapshot)
+  const players = db.prepare('SELECT * FROM players WHERE session_id = ?').all(session.id)
+  const answers = db
+    .prepare(
+      `SELECT a.* FROM answers a
+       JOIN players p ON p.id = a.player_id
+       WHERE p.session_id = ?
+       ORDER BY a.answered_at`
+    )
+    .all(session.id)
+
+  const latestByPlayer = new Map()
+  answers.forEach((answer) => {
+    if (!latestByPlayer.has(answer.player_id)) latestByPlayer.set(answer.player_id, new Map())
+    latestByPlayer.get(answer.player_id).set(answer.question_id, answer)
+  })
+
+  const ranked = rankPlayers(players.map(publicPlayer)).map((player) => {
+    const byQuestion = latestByPlayer.get(player.id) || new Map()
+    const results = questions.map((question) => {
+      const answer = byQuestion.get(question.id)
+      if (!answer) {
+        return { questionId: question.id, status: 'pending', choice: null, secondsLeft: null, timeTaken: null }
+      }
+      const secondsLeft = answer.seconds_left == null ? null : Number(answer.seconds_left)
+      return {
+        questionId: question.id,
+        status: answer.correct ? 'correct' : 'incorrect',
+        choice: answer.choice,
+        secondsLeft,
+        timeTaken:
+          secondsLeft == null ? null : Math.max(0, Math.round((SECONDS_PER_QUESTION - secondsLeft) * 10) / 10),
+      }
+    })
+    const answered = results.filter((result) => result.status !== 'pending').length
+    const correct = results.filter((result) => result.status === 'correct').length
+    return {
+      ...player,
+      answered,
+      accuracy: answered ? Math.round((correct / answered) * 100) : 0,
+      results,
+    }
+  })
+
+  const questionStats = questions.map((question, index) => {
+    const attempted = ranked.filter((player) => player.results[index].status !== 'pending')
+    const correct = attempted.filter((player) => player.results[index].status === 'correct').length
+    return {
+      id: question.id,
+      number: question.number,
+      prompt: question.prompt,
+      topic: question.topic,
+      creatureId: question.creatureId,
+      choices: question.choices,
+      answer: question.answer,
+      attempted: attempted.length,
+      correct,
+      accuracy: attempted.length ? Math.round((correct / attempted.length) * 100) : null,
+    }
+  })
+
+  return {
+    status: session.status,
+    questionCount: questions.length,
+    playerCount: ranked.length,
+    questions: questionStats,
+    players: ranked,
+  }
 }

@@ -6,7 +6,7 @@ import { BESTIARY } from '../../data/creatures.js'
 import { DEFAULT_ADVENTURE } from '../../data/adventure.js'
 import { DEFAULT_HERO } from '../../data/hero.js'
 
-const emit = defineEmits(['join', 'teacher'])
+const emit = defineEmits(['teacher', 'signup'])
 
 const lineup = DEFAULT_ADVENTURE.encounters.map((e) => e.creatureId)
 const roster = BESTIARY.filter((creature) => lineup.includes(creature.id))
@@ -50,7 +50,7 @@ const howToPlay = [
 
         <div class="cta-row">
           <GameButton size="lg" @click="emit('teacher')">Login</GameButton>
-          <GameButton variant="soft" size="lg" @click="emit('join')">Join a Game</GameButton>
+          <GameButton variant="soft" size="lg" @click="emit('signup')">Sign up</GameButton>
         </div>
       </header>
 

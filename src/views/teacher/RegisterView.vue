@@ -35,7 +35,7 @@ async function register() {
       <label>Password <input v-model="password" type="password" /></label>
       <p v-if="error" class="error">{{ error }}</p>
       <GameButton size="lg" @click="register">Sign up</GameButton>
-      <button type="button" class="link" @click="router.push('/teacher/login')">Already have an account?</button>
+      <button type="button" class="link" @click="router.push('/login')">Already have an account?</button>
     </form>
   </div>
 </template>

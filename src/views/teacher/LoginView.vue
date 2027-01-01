@@ -36,6 +36,7 @@ async function login() {
       <GameButton size="lg" @click="login">Log in</GameButton>
       <p class="hint">Demo: teacher@quizrush.ph / password123</p>
       <button type="button" class="link" @click="router.push('/teacher/register')">Create an account</button>
+      <button type="button" class="link" @click="router.push('/student/login')">Student login</button>
       <button type="button" class="link" @click="router.push('/')">Back to game</button>
     </form>
   </div>
